@@ -1,0 +1,731 @@
+openapi: 3.0.0
+info:
+  title: MSW CVI PTO Tracker API
+  version: 2.0.0
+  description: RESTful API for PTO request management system
+
+servers:
+  - url: http://localhost:5000/api
+    description: Development server
+  - url: https://api.mswcvi-pto.com
+    description: Production server
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        ptoBalanceHours:
+          type: number
+        ptoRefreshDate:
+          type: string
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+
+    TeamMember:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            team:
+              type: string
+              enum: [admin, clinical]
+            position:
+              type: string
+
+    Manager:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            role:
+              type: string
+              enum: [admin, clinical, superadmin, moa_supervisor, echo_supervisor]
+
+    PTORequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        ptoType:
+          type: string
+          enum: [Vacation, Sick, Personal, Other]
+        status:
+          type: string
+          enum: [pending, in_progress, approved, completed, denied]
+        managerTeam:
+          type: string
+        denialReason:
+          type: string
+        isPartialDay:
+          type: boolean
+        startTime:
+          type: string
+          format: time
+        endTime:
+          type: string
+          format: time
+        reason:
+          type: string
+        timekeepingComplete:
+          type: string
+          enum: [Yes, No]
+        coverageArranged:
+          type: string
+          enum: [Yes, No]
+        workflowComplete:
+          type: string
+          enum: [Yes, No]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        statusCode:
+          type: integer
+
+paths:
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Manager login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        200:
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  refreshToken:
+                    type: string
+                  user:
+                    $ref: '#/components/schemas/Manager'
+        401:
+          description: Invalid credentials
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Logout user
+      responses:
+        200:
+          description: Logout successful
+
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Refresh JWT token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        200:
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  refreshToken:
+                    type: string
+
+  /requests:
+    get:
+      tags: [PTO Requests]
+      summary: Get PTO requests (filtered by role)
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, in_progress, approved, completed, denied]
+        - name: team
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        200:
+          description: List of PTO requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PTORequest'
+                  meta:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                      hasMore:
+                        type: boolean
+
+    post:
+      tags: [PTO Requests]
+      summary: Submit new PTO request
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, position, startDate, endDate, ptoType]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                position:
+                  type: string
+                startDate:
+                  type: string
+                  format: date
+                endDate:
+                  type: string
+                  format: date
+                ptoType:
+                  type: string
+                isPartialDay:
+                  type: boolean
+                startTime:
+                  type: string
+                  format: time
+                endTime:
+                  type: string
+                  format: time
+                reason:
+                  type: string
+      responses:
+        201:
+          description: Request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PTORequest'
+        400:
+          description: Validation error
+
+  /requests/{id}:
+    get:
+      tags: [PTO Requests]
+      summary: Get single PTO request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: PTO request details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PTORequest'
+        404:
+          description: Request not found
+
+    put:
+      tags: [PTO Requests]
+      summary: Update PTO request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PTORequest'
+      responses:
+        200:
+          description: Request updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PTORequest'
+
+    delete:
+      tags: [PTO Requests]
+      summary: Delete PTO request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        204:
+          description: Request deleted
+        404:
+          description: Request not found
+
+  /requests/{id}/approve:
+    put:
+      tags: [PTO Requests]
+      summary: Approve PTO request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: Request approved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  insufficientPTO:
+                    type: boolean
+                  newStatus:
+                    type: string
+                  request:
+                    $ref: '#/components/schemas/PTORequest'
+        403:
+          description: Not authorized
+        404:
+          description: Request not found
+
+  /requests/{id}/deny:
+    put:
+      tags: [PTO Requests]
+      summary: Deny PTO request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        200:
+          description: Request denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PTORequest'
+        403:
+          description: Not authorized
+        404:
+          description: Request not found
+
+  /requests/{id}/workflow:
+    put:
+      tags: [PTO Requests]
+      summary: Update workflow step
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [step, value]
+              properties:
+                step:
+                  type: string
+                  enum: [timekeeping, coverage, complete]
+                value:
+                  type: string
+                  enum: [Yes, No]
+      responses:
+        200:
+          description: Workflow updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  newStatus:
+                    type: string
+                  error:
+                    type: string
+        400:
+          description: Invalid workflow transition
+        404:
+          description: Request not found
+
+  /employees:
+    get:
+      tags: [Employees]
+      summary: List all employees
+      parameters:
+        - name: team
+          in: query
+          schema:
+            type: string
+            enum: [admin, clinical]
+        - name: position
+          in: query
+          schema:
+            type: string
+      responses:
+        200:
+          description: List of employees
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TeamMember'
+
+    post:
+      tags: [Employees]
+      summary: Add new employee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, team, position]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                team:
+                  type: string
+                  enum: [admin, clinical]
+                position:
+                  type: string
+                ptoBalanceHours:
+                  type: number
+                  default: 60
+                ptoRefreshDate:
+                  type: string
+                  format: date
+      responses:
+        201:
+          description: Employee created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        400:
+          description: Validation error
+        409:
+          description: Employee already exists
+
+  /employees/{email}:
+    get:
+      tags: [Employees]
+      summary: Get employee details
+      parameters:
+        - name: email
+          in: path
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        200:
+          description: Employee details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        404:
+          description: Employee not found
+
+    delete:
+      tags: [Employees]
+      summary: Delete employee
+      parameters:
+        - name: email
+          in: path
+          required: true
+          schema:
+            type: string
+            format: email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmation]
+              properties:
+                confirmation:
+                  type: string
+                  enum: [DELETE]
+      responses:
+        204:
+          description: Employee deleted
+        400:
+          description: Invalid confirmation
+        404:
+          description: Employee not found
+
+  /employees/{email}/summary:
+    get:
+      tags: [Employees]
+      summary: Get employee PTO summary
+      parameters:
+        - name: email
+          in: path
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        200:
+          description: PTO summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  employee:
+                    $ref: '#/components/schemas/TeamMember'
+                  ptoSummary:
+                    type: object
+                    properties:
+                      totalUsedHours:
+                        type: number
+                      totalUsedDays:
+                        type: number
+                      remainingHours:
+                        type: number
+                      remainingDays:
+                        type: number
+                      pendingRequests:
+                        type: integer
+                      refreshDate:
+                        type: string
+                        format: date
+                  requests:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PTORequest'
+
+  /employees/{email}/balance:
+    put:
+      tags: [Employees]
+      summary: Update employee PTO balance
+      parameters:
+        - name: email
+          in: path
+          required: true
+          schema:
+            type: string
+            format: email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [balanceHours]
+              properties:
+                balanceHours:
+                  type: number
+                refreshDate:
+                  type: string
+                  format: date
+      responses:
+        200:
+          description: Balance updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        404:
+          description: Employee not found
+
+  /calendar:
+    get:
+      tags: [Calendar]
+      summary: Get calendar events
+      parameters:
+        - name: start
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: end
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: team
+          in: query
+          schema:
+            type: string
+      responses:
+        200:
+          description: Calendar events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    title:
+                      type: string
+                    start:
+                      type: string
+                      format: date
+                    end:
+                      type: string
+                      format: date
+                    color:
+                      type: string
+                    extendedProps:
+                      type: object
+                      properties:
+                        employeeName:
+                          type: string
+                        employeeEmail:
+                          type: string
+                        ptoType:
+                          type: string
+                        status:
+                          type: string
+                        isPartialDay:
+                          type: boolean
+
+  /staff-directory:
+    get:
+      tags: [Staff]
+      summary: Get staff directory
+      security: []
+      responses:
+        200:
+          description: Staff directory
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        email:
+                          type: string
+                          format: email
